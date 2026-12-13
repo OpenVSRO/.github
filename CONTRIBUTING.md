@@ -4,7 +4,8 @@ Open work is tracked on the [OpenVSRO project board](https://github.com/orgs/Ope
 
 ## Taking an issue
 
-1. Pick an open issue in the `Todo` column that nobody is assigned to.
+1. Pick an open issue in the `Todo` column with the `help wanted` label that nobody is assigned to.
+   New issues start in `Backlog`; maintainers move them to `Todo` and add the label when they are ready.
 2. Comment `/claim` on it. You are assigned and the issue gets the `claimed` label.
 3. Open a draft pull request early and link it to the issue (`Closes #123` in the description).
    The card then moves to `In progress`.

@@ -12,7 +12,8 @@
 #       if: ${{ !github.event.issue.pull_request }}
 #       uses: OpenVSRO/.github/.github/workflows/claim.yml@main
 #
-# /claim assigns the commenter and adds the "claimed" label when nobody else holds the issue.
+# /claim assigns the commenter and adds the "claimed" label when nobody else holds the issue and a
+# maintainer has opened it for claiming with the "help wanted" label.
 # /unclaim removes the commenter's assignment; maintainers (write access or more) may also
 # release someone else's claim with /unclaim @user. The command must be the first word of the
 # comment. Pull request comments and closed issues are ignored.
@@ -41,6 +42,7 @@ jobs:
             const user = comment.user.login;
             const assignees = issue.assignees.map(a => a.login);
             const LABEL = 'claimed';
+            const OPEN_LABEL = 'help wanted';
 
             const reply = body => github.rest.issues.createComment({ owner, repo, issue_number, body });
             const react = content => github.rest.reactions.createForIssueComment({ owner, repo, comment_id: comment.id, content });
@@ -51,6 +53,10 @@ jobs:
 
             if (command === '/claim') {
               if (assignees.includes(user)) { await react('+1'); return; }
+              if (!issue.labels.some(l => l.name === OPEN_LABEL)) {
+                await reply(`@${user} this issue is not open for claiming yet. A maintainer marks claimable issues with the "${OPEN_LABEL}" label.`);
+                return;
+              }
               if (assignees.length > 0) {
                 await reply(`@${user} this issue is already claimed by ${assignees.map(a => '@' + a).join(', ')}.`);
                 return;
