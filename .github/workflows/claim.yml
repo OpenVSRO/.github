@@ -1,0 +1,89 @@
+# Lets anyone take an open issue by commenting /claim, and give it back with /unclaim.
+#
+# Called from each OpenVSRO repository with a small workflow:
+#
+#   on:
+#     issue_comment:
+#       types: [created]
+#   permissions:
+#     issues: write
+#   jobs:
+#     claim:
+#       if: ${{ !github.event.issue.pull_request }}
+#       uses: OpenVSRO/.github/.github/workflows/claim.yml@main
+#
+# /claim assigns the commenter and adds the "claimed" label when nobody else holds the issue.
+# /unclaim removes the commenter's assignment; maintainers (write access or more) may also
+# release someone else's claim with /unclaim @user. The command must be the first word of the
+# comment. Pull request comments and closed issues are ignored.
+name: claim
+
+on:
+  workflow_call:
+
+jobs:
+  claim:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7.0.1
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const comment = context.payload.comment;
+            if (!issue || issue.pull_request || issue.state !== 'open') return;
+
+            const words = comment.body.trim().split(/\s+/);
+            const command = words[0].toLowerCase();
+            if (command !== '/claim' && command !== '/unclaim') return;
+
+            const { owner, repo } = context.repo;
+            const issue_number = issue.number;
+            const user = comment.user.login;
+            const assignees = issue.assignees.map(a => a.login);
+            const LABEL = 'claimed';
+
+            const reply = body => github.rest.issues.createComment({ owner, repo, issue_number, body });
+            const react = content => github.rest.reactions.createForIssueComment({ owner, repo, comment_id: comment.id, content });
+            const isMaintainer = async login => {
+              const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: login });
+              return ['admin', 'maintain', 'write'].includes(data.permission);
+            };
+
+            if (command === '/claim') {
+              if (assignees.includes(user)) { await react('+1'); return; }
+              if (assignees.length > 0) {
+                await reply(`@${user} this issue is already claimed by ${assignees.map(a => '@' + a).join(', ')}.`);
+                return;
+              }
+              const { data } = await github.rest.issues.addAssignees({ owner, repo, issue_number, assignees: [user] });
+              if (!data.assignees.some(a => a.login === user)) {
+                await reply(`@${user} the assignment failed. A maintainer will assign you by hand.`);
+                return;
+              }
+              try {
+                await github.rest.issues.getLabel({ owner, repo, name: LABEL });
+              } catch (error) {
+                if (error.status !== 404) throw error;
+                await github.rest.issues.createLabel({ owner, repo, name: LABEL, color: 'fbca04', description: 'Someone is working on this' });
+              }
+              await github.rest.issues.addLabels({ owner, repo, issue_number, labels: [LABEL] });
+              await react('+1');
+              return;
+            }
+
+            // /unclaim [@user]
+            const target = (words[1] || '').replace(/^@/, '') || user;
+            if (!assignees.includes(target)) { await react('confused'); return; }
+            if (target !== user && !(await isMaintainer(user))) {
+              await reply(`@${user} only @${target} or a maintainer can release this claim.`);
+              return;
+            }
+            await github.rest.issues.removeAssignees({ owner, repo, issue_number, assignees: [target] });
+            if (assignees.length === 1) {
+              try {
+                await github.rest.issues.removeLabel({ owner, repo, issue_number, name: LABEL });
+              } catch (error) {
+                if (error.status !== 404) throw error;
+              }
+            }
+            await react('+1');
